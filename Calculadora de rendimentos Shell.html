@@ -19,8 +19,12 @@
             --badge-reaj-txt: #1d4ed8;
             --badge-juros-bg: #dcfce7;
             --badge-juros-txt: #15803d;
+            --badge-rend-bg: #e0e7ff;
+            --badge-rend-txt: #4338ca;
             --badge-cofins-bg: #fee2e2;
             --badge-cofins-txt: #dc2626;
+            --badge-iof-bg: #ffedd5;
+            --badge-iof-txt: #c2410c;
         }
 
         body {
@@ -32,7 +36,7 @@
         }
 
         .container {
-            max-width: 950px;
+            max-width: 980px;
             margin: 0 auto;
         }
 
@@ -43,6 +47,16 @@
             box-shadow: 0 4px 15px rgba(0,0,0,0.03);
             margin-bottom: 25px;
             border: 1px solid var(--border-color);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header-info {
+            flex: 1;
+            min-width: 280px;
         }
 
         h1 {
@@ -56,6 +70,41 @@
             font-size: 14px;
             margin: 0;
             line-height: 1.5;
+        }
+
+        .selector-box {
+            background: #f1f5f9;
+            padding: 14px 18px;
+            border-radius: 10px;
+            border: 1px solid #cbd5e1;
+            min-width: 220px;
+        }
+
+        .selector-box label {
+            display: block;
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #475569;
+            margin-bottom: 6px;
+        }
+
+        .selector-box select {
+            width: 100%;
+            padding: 10px 12px;
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text-dark);
+            background-color: #ffffff;
+            border: 1.5px solid #94a3b8;
+            border-radius: 8px;
+            cursor: pointer;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .selector-box select:focus {
+            border-color: var(--primary);
         }
 
         .upload-area {
@@ -199,7 +248,9 @@
 
         .badge-reaj { background-color: var(--badge-reaj-bg); color: var(--badge-reaj-txt); }
         .badge-juros { background-color: var(--badge-juros-bg); color: var(--badge-juros-txt); }
+        .badge-rend { background-color: var(--badge-rend-bg); color: var(--badge-rend-txt); }
         .badge-cofins { background-color: var(--badge-cofins-bg); color: var(--badge-cofins-txt); }
+        .badge-iof { background-color: var(--badge-iof-bg); color: var(--badge-iof-txt); }
 
         .valor-celula {
             font-family: monospace;
@@ -221,10 +272,21 @@
 
 <div class="container">
     <div class="header-box">
-        <h1>📊 Calculadora de Rendimentos & COFINS Multi-Projetos</h1>
-        <p class="desc">
-            Selecione múltiplos arquivos PDF (com 5 páginas cada). O sistema extrairá o COFINS da 1ª página e os rendimentos (Juros / Reaj. Mon.) do extrato na 5ª página, calculando o valor líquido por projeto.
-        </p>
+        <div class="header-info">
+            <h1>📊 Calculadora de Rendimentos & COFINS</h1>
+            <p class="desc" id="descRegra">
+                <strong>Modo Shell:</strong> Extrai o COFINS da 1ª página e soma Reajuste Monetário e Juros da 5ª página.
+            </p>
+        </div>
+
+        <div class="selector-box">
+            <label for="empresaSelect">Selecione a Empresa:</label>
+            <select id="empresaSelect">
+                <option value="SHELL">Shell</option>
+                <option value="PETRONAS">Petronas</option>
+                <option value="EQUINOR">Equinor</option>
+            </select>
+        </div>
     </div>
 
     <div class="upload-area">
@@ -240,7 +302,7 @@
 
         <div style="margin-top: 25px;">
             <div class="topo-resultado">
-                <span style="font-weight: 700; color: #334155;">Detalhamento dos Projetos:</span>
+                <span style="font-weight: 700; color: #334155;">Detalhamento dos Projetos (<span id="labelEmpresaAtual">Shell</span>):</span>
                 <button class="btn-copiar" onclick="copiarTextoTabela()">📋 Copiar para o Excel</button>
             </div>
 
@@ -251,7 +313,7 @@
                             <th>Projeto / Origem</th>
                             <th>Item</th>
                             <th style="text-align: right;">Rendimento (+)</th>
-                            <th style="text-align: right;">COFINS (-)</th>
+                            <th style="text-align: right;">Deduções / COFINS (-)</th>
                             <th style="text-align: right;">Resultado Líquido</th>
                         </tr>
                     </thead>
@@ -266,31 +328,55 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
 
     let dadosParaCopiar = "";
+    let arquivosCarregados = []; // Armazena o texto extraído para permitir troca instantânea no dropdown
     let projetosProcessados = [];
+
+    const empresaSelect = document.getElementById('empresaSelect');
+    const descRegra = document.getElementById('descRegra');
+    const labelEmpresaAtual = document.getElementById('labelEmpresaAtual');
+
+    empresaSelect.addEventListener('change', function() {
+        atualizarDescricaoRegra();
+        if (arquivosCarregados.length > 0) {
+            reprocessarArquivosEmMemoria();
+        }
+    });
+
+    function atualizarDescricaoRegra() {
+        const emp = empresaSelect.value;
+        const nomeFormatado = emp.charAt(0) + emp.slice(1).toLowerCase();
+        labelEmpresaAtual.innerText = nomeFormatado;
+
+        if (emp === 'SHELL') {
+            descRegra.innerHTML = `<strong>Modo Shell:</strong> Extrai o COFINS da 1ª página e soma Reajuste Monetário e Juros da 5ª página.`;
+        } else {
+            descRegra.innerHTML = `<strong>Modo ${nomeFormatado}:</strong> Extrai o COFINS da 1ª página e pega o <em>Rendimento Líquido</em> da 5ª página (subtraindo IOF, se houver, e o COFINS).`;
+        }
+    }
 
     document.getElementById('fileInput').addEventListener('change', async function(e) {
         const files = Array.from(e.target.files);
         if (!files || files.length === 0) return;
 
         mostrarStatus(`Iniciando leitura de ${files.length} arquivo(s)...`);
-        projetosProcessados = [];
+        arquivosCarregados = [];
 
         for (let idx = 0; idx < files.length; idx++) {
             const file = files[idx];
-            mostrarStatus(`Processando arquivo ${idx + 1} de ${files.length}: ${file.name}...`);
+            mostrarStatus(`Lendo PDF ${idx + 1} de ${files.length}: ${file.name}...`);
             try {
-                const dadosProjeto = await processarArquivoPDF(file);
-                projetosProcessados.push(dadosProjeto);
+                const dadosBrutos = await lerTextoPDF(file);
+                arquivosCarregados.push(dadosBrutos);
             } catch (err) {
-                console.error("Erro ao processar PDF:", file.name, err);
+                console.error("Erro ao ler PDF:", file.name, err);
             }
         }
 
+        reprocessarArquivosEmMemoria();
         esconderStatus();
-        exibirResultados();
     });
 
-    async function processarArquivoPDF(file) {
+    async function lerTextoPDF(file) {
         const arrayBuffer = await file.arrayBuffer();
         const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
         const numPages = pdf.numPages;
@@ -302,25 +388,72 @@
             paginasTexto.push(content.items.map(item => item.str).join(' '));
         }
 
-        const textoPagina1 = paginasTexto[0] || "";
-        const cofinsValor = extrairCofinsPagina1(textoPagina1);
-
-        const pagExtratoIdx = numPages >= 5 ? 4 : numPages - 1; 
-        const textoPaginaExtrato = paginasTexto[pagExtratoIdx] || paginasTexto.join(' ');
-        
-        const itensRendimento = extrairRendimentosExtrato(textoPaginaExtrato);
-        const projetoNome = extrairNomeProjeto(paginasTexto.join(' ')) || file.name.replace('.pdf', '');
-
-        const totalRendimento = itensRendimento.reduce((acc, item) => acc + item.valorNum, 0);
-        const resultadoFinal = totalRendimento - cofinsValor.valorNum;
-
         return {
             filename: file.name,
-            nomeProjeto: projetoNome,
             numPages: numPages,
-            cofins: cofinsValor,
+            paginasTexto: paginasTexto
+        };
+    }
+
+    function reprocessarArquivosEmMemoria() {
+        const empresa = empresaSelect.value;
+        projetosProcessados = arquivosCarregados.map(arq => calcularProjeto(arq, empresa));
+        exibirResultados();
+    }
+
+    function calcularProjeto(arq, empresa) {
+        const textoPagina1 = arq.paginasTexto[0] || "";
+        const cofinsValor = extrairCofinsPagina1(textoPagina1);
+
+        // 5ª página (índice 4) ou última página caso tenha menos de 5
+        const pagExtratoIdx = arq.numPages >= 5 ? 4 : arq.numPages - 1;
+        const textoPaginaExtrato = arq.paginasTexto[pagExtratoIdx] || arq.paginasTexto.join(' ');
+        const projetoNome = extrairNomeProjeto(arq.paginasTexto.join(' ')) || arq.filename.replace('.pdf', '');
+
+        let itensRendimento = [];
+        let itensDeducao = [];
+
+        if (empresa === 'SHELL') {
+            itensRendimento = extrairRendimentosShell(textoPaginaExtrato);
+        } else {
+            // Lógica PETRONAS / EQUINOR
+            const dadosFundo = extrairRendimentosFundo(textoPaginaExtrato);
+            if (dadosFundo.rendimentoLiquido > 0) {
+                itensRendimento.push({
+                    tipo: "RENDIMENTO LÍQUIDO",
+                    origem: "Extrato Fundo Pág. 5",
+                    valorNum: dadosFundo.rendimentoLiquido
+                });
+            }
+            if (dadosFundo.iof > 0) {
+                itensDeducao.push({
+                    tipo: "IOF (-)",
+                    origem: "Extrato Fundo Pág. 5",
+                    badgeClass: "badge-iof",
+                    valorNum: dadosFundo.iof
+                });
+            }
+        }
+
+        // Adiciona o COFINS do comprovante da 1ª página como dedução
+        itensDeducao.push({
+            tipo: "COFINS",
+            origem: "Comprovante Pág. 1",
+            badgeClass: "badge-cofins",
+            valorNum: cofinsValor.valorNum
+        });
+
+        const totalRendimento = itensRendimento.reduce((acc, item) => acc + item.valorNum, 0);
+        const totalDeducoes = itensDeducao.reduce((acc, item) => acc + item.valorNum, 0);
+        const resultadoFinal = totalRendimento - totalDeducoes;
+
+        return {
+            filename: arq.filename,
+            nomeProjeto: projetoNome,
             itensRendimento: itensRendimento,
+            itensDeducao: itensDeducao,
             totalRendimento: totalRendimento,
+            totalDeducoes: totalDeducoes,
             resultadoFinal: resultadoFinal
         };
     }
@@ -344,7 +477,28 @@
         return { valorStr, valorNum };
     }
 
-    function extrairRendimentosExtrato(texto) {
+    // Extração específica para PETRONAS / EQUINOR (Extrato de Investimentos Fundos - Resumo do mês)
+    function extrairRendimentosFundo(texto) {
+        let rendimentoLiquido = 0;
+        let iof = 0;
+
+        // Captura o valor logo após "Rendimento Líquido"
+        const matchRendLiq = texto.match(/Rendimento\s+L[íi]quido\s*(?:[:=\-\+])?\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i);
+        if (matchRendLiq) {
+            rendimentoLiquido = parseFloat(matchRendLiq[1].replace(/\./g, '').replace(',', '.'));
+        }
+
+        // Captura o valor na linha "IOF (-)" do Resumo do mês
+        const matchIof = texto.match(/IOF\s*\(\-\)\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i);
+        if (matchIof) {
+            iof = parseFloat(matchIof[1].replace(/\./g, '').replace(',', '.'));
+        }
+
+        return { rendimentoLiquido, iof };
+    }
+
+    // Extração específica para SHELL (Reajuste Monetário + Juros)
+    function extrairRendimentosShell(texto) {
         let itens = [];
         const regexDinheiro = /\d+(?:\.\d{3})*,\d{2}/;
         const blocos = texto.split(/\s+/);
@@ -352,7 +506,6 @@
         for (let i = 0; i < blocos.length; i++) {
             let bloco = blocos[i].toUpperCase();
 
-            // Identificação de Reajuste Monetário (Histórico 741 / BACEN / REAJ) ou Juros (Histórico 737)
             const ehReajuste = bloco.includes("REAJUSTE") || bloco.includes("REAJ") || bloco.includes("BACEN") || bloco === "741";
             const ehJuros = bloco.includes("JUROS") || bloco === "737";
             const ehRendimentoGenerico = bloco.includes("RENDIMENTO");
@@ -365,11 +518,9 @@
 
                 let valorIdentificado = "";
 
-                // Busca o valor monetário associado nas posições seguintes do array de blocos
                 for (let j = i + 1; j < Math.min(i + 14, blocos.length); j++) {
                     let proximo = blocos[j];
 
-                    // Evita pegar valores de Resgate Automático ou Saldo
                     if (proximo.toUpperCase().includes("RESGATE") || proximo.toUpperCase().includes("SALDO")) {
                         if (!ehRendimentoGenerico) break;
                     }
@@ -377,31 +528,32 @@
                     let matchValor = proximo.match(regexDinheiro);
                     if (matchValor) {
                         valorIdentificado = matchValor[0];
-                        i = j; // Avança o ponteiro
+                        i = j;
                         break;
                     }
                 }
 
                 if (valorIdentificado) {
                     let vNum = parseFloat(valorIdentificado.replace(/\./g, '').replace(',', '.'));
-                    
-                    // Evita duplicidades caso o mesmo valor tenha sido lido na sequência
                     const jaExiste = itens.some(it => it.tipo === tipoLancamento && Math.abs(it.valorNum - vNum) < 0.001);
                     if (!jaExiste) {
-                        itens.push({ tipo: tipoLancamento, valorStr: valorIdentificado, valorNum: vNum });
+                        itens.push({
+                            tipo: tipoLancamento,
+                            origem: "Detalhe Extrato",
+                            valorNum: vNum
+                        });
                     }
                 }
             }
         }
 
-        // Fallback genérico caso não tenha encontrado pelos históricos específicos
         if (itens.length === 0 && texto.toUpperCase().includes("RENDIMENTO")) {
             const idxRend = texto.toUpperCase().indexOf("RENDIMENTO");
             const trecho = texto.substring(idxRend, idxRend + 100);
             const match = trecho.match(/\d+(?:\.\d{3})*,\d{2}/);
             if (match) {
                 let vNum = parseFloat(match[0].replace(/\./g, '').replace(',', '.'));
-                itens.push({ tipo: "RENDIMENTO LÍQUIDO", valorStr: match[0], valorNum: vNum });
+                itens.push({ tipo: "RENDIMENTO LÍQUIDO", origem: "Detalhe Extrato", valorNum: vNum });
             }
         }
         return itens;
@@ -422,12 +574,13 @@
         corpoTabela.innerHTML = "";
         summaryCards.innerHTML = "";
 
-        let grandTotalRendimento = 0, grandTotalCofins = 0, grandTotalLiquido = 0;
-        let textoCopiar = "Projeto\tItem\tRendimento (+)\tCOFINS (-)\tResultado Líquido\n";
+        let grandTotalRendimento = 0, grandTotalDeducoes = 0, grandTotalLiquido = 0;
+        let textoCopiar = "Empresa\tProjeto\tItem\tRendimento (+)\tDeduções/COFINS (-)\tResultado Líquido\n";
+        const empresaNome = empresaSelect.value;
 
         projetosProcessados.forEach((p) => {
             grandTotalRendimento += p.totalRendimento;
-            grandTotalCofins += p.cofins.valorNum;
+            grandTotalDeducoes += p.totalDeducoes;
             grandTotalLiquido += p.resultadoFinal;
 
             let trProj = document.createElement('tr');
@@ -435,41 +588,49 @@
             trProj.innerHTML = `<td colspan="5">📌 ${p.nomeProjeto} <span style="font-size:12px; color:#64748b;">(${p.filename})</span></td>`;
             corpoTabela.appendChild(trProj);
 
+            // Linhas de Rendimentos (+)
             p.itensRendimento.forEach(item => {
                 let trItem = document.createElement('tr');
-                let badgeClass = item.tipo.includes("REAJUSTE") || item.tipo.includes("REAJ") ? "badge-reaj" : "badge-juros";
+                let badgeClass = "badge-rend";
+                if (item.tipo.includes("REAJUSTE") || item.tipo.includes("REAJ")) badgeClass = "badge-reaj";
+                else if (item.tipo.includes("JUROS")) badgeClass = "badge-juros";
+
                 trItem.innerHTML = `
-                    <td style="padding-left: 25px;">• Detalhe Extrato</td>
+                    <td style="padding-left: 25px;">• ${item.origem}</td>
                     <td><span class="badge ${badgeClass}">${item.tipo}</span></td>
                     <td style="text-align: right;" class="valor-celula">${formatarMoeda(item.valorNum)}</td>
                     <td style="text-align: right;" class="valor-celula">-</td>
                     <td style="text-align: right;" class="valor-celula">-</td>
                 `;
                 corpoTabela.appendChild(trItem);
-                textoCopiar += `${p.nomeProjeto}\t${item.tipo}\t${item.valorNum.toFixed(2).replace('.', ',')}\t-\t-\n`;
+                textoCopiar += `${empresaNome}\t${p.nomeProjeto}\t${item.tipo}\t${item.valorNum.toFixed(2).replace('.', ',')}\t-\t-\n`;
             });
 
-            let trCofins = document.createElement('tr');
-            trCofins.innerHTML = `
-                <td style="padding-left: 25px;">• Comprovante Pág. 1</td>
-                <td><span class="badge badge-cofins">COFINS</span></td>
-                <td style="text-align: right;" class="valor-celula">-</td>
-                <td style="text-align: right;" class="valor-celula" style="color: #dc2626;">-${formatarMoeda(p.cofins.valorNum)}</td>
-                <td style="text-align: right;" class="valor-celula">-</td>
-            `;
-            corpoTabela.appendChild(trCofins);
-            textoCopiar += `${p.nomeProjeto}\tCOFINS Pág.1\t-\t-${p.cofins.valorNum.toFixed(2).replace('.', ',')}\t-\n`;
+            // Linhas de Deduções (-) [IOF e COFINS]
+            p.itensDeducao.forEach(ded => {
+                let trDed = document.createElement('tr');
+                trDed.innerHTML = `
+                    <td style="padding-left: 25px;">• ${ded.origem}</td>
+                    <td><span class="badge ${ded.badgeClass}">${ded.tipo}</span></td>
+                    <td style="text-align: right;" class="valor-celula">-</td>
+                    <td style="text-align: right;" class="valor-celula" style="color: #dc2626;">-${formatarMoeda(ded.valorNum)}</td>
+                    <td style="text-align: right;" class="valor-celula">-</td>
+                `;
+                corpoTabela.appendChild(trDed);
+                textoCopiar += `${empresaNome}\t${p.nomeProjeto}\t${ded.tipo}\t-\t-${ded.valorNum.toFixed(2).replace('.', ',')}\t-\n`;
+            });
 
+            // Subtotal do Projeto
             let trSub = document.createElement('tr');
             trSub.className = "result-row";
             trSub.innerHTML = `
                 <td colspan="2" style="text-align: right;"><strong>Subtotal ${p.nomeProjeto}:</strong></td>
                 <td style="text-align: right;" class="valor-celula">${formatarMoeda(p.totalRendimento)}</td>
-                <td style="text-align: right;" class="valor-celula" style="color: #dc2626;">-${formatarMoeda(p.cofins.valorNum)}</td>
+                <td style="text-align: right;" class="valor-celula" style="color: #dc2626;">-${formatarMoeda(p.totalDeducoes)}</td>
                 <td style="text-align: right;" class="valor-celula" style="color: #16a34a;">${formatarMoeda(p.resultadoFinal)}</td>
             `;
             corpoTabela.appendChild(trSub);
-            textoCopiar += `${p.nomeProjeto}\tSUBTOTAL\t${p.totalRendimento.toFixed(2).replace('.', ',')}\t-${p.cofins.valorNum.toFixed(2).replace('.', ',')}\t${p.resultadoFinal.toFixed(2).replace('.', ',')}\n\n`;
+            textoCopiar += `${empresaNome}\t${p.nomeProjeto}\tSUBTOTAL\t${p.totalRendimento.toFixed(2).replace('.', ',')}\t-${p.totalDeducoes.toFixed(2).replace('.', ',')}\t${p.resultadoFinal.toFixed(2).replace('.', ',')}\n\n`;
         });
 
         summaryCards.innerHTML = `
@@ -478,8 +639,8 @@
                 <div class="value">${formatarMoeda(grandTotalRendimento)}</div>
             </div>
             <div class="card-stat">
-                <div class="title">COFINS Total Subtraído</div>
-                <div class="value" style="color: #dc2626;">-${formatarMoeda(grandTotalCofins)}</div>
+                <div class="title">Deduções / COFINS Total</div>
+                <div class="value" style="color: #dc2626;">-${formatarMoeda(grandTotalDeducoes)}</div>
             </div>
             <div class="card-stat total-final">
                 <div class="title">Resultado Líquido Final</div>
